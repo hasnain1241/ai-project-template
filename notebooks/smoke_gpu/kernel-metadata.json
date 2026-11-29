@@ -1,0 +1,14 @@
+{
+  "id": "muhammadhasnain334/ai-template-smoke-gpu",
+  "title": "ai-template smoke gpu",
+  "code_file": "smoke_gpu.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
