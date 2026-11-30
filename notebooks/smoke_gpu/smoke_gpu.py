@@ -10,12 +10,12 @@
 #
 # Every stage records `ok` / `error` + timing instead of crashing, so one run tells us what works.
 #
-# **Secrets.** `HF_TOKEN` is read from, in order: the environment (`colab run --env HF_TOKEN=...`),
-# Kaggle Secrets (Add-ons → Secrets, attach to this notebook), or Colab Secrets (key icon, enable
-# notebook access). It is never printed.
+# **Secrets.** The HF token is read under the name `my_hf_token` (or `HF_TOKEN`) from, in order:
+# the environment (`colab run --env my_hf_token=...`), Kaggle Secrets (Add-ons → Secrets, attach to
+# this notebook), or Colab Secrets (key icon, enable notebook access). It is never printed.
 #
 # Run on Colab CLI:
-# `colab run --gpu T4 --timeout 0 --env HF_TOKEN="$HF_TOKEN" notebooks/smoke_gpu/smoke_gpu.py`
+# `colab run --gpu T4 --timeout 0 --env my_hf_token="$my_hf_token" notebooks/smoke_gpu/smoke_gpu.py`
 #
 # Run on Kaggle: `kaggle kernels push -p notebooks/smoke_gpu`
 
@@ -49,22 +49,36 @@ def detect_platform() -> str:
     return "other"
 
 
+TOKEN_NAMES = ("my_hf_token", "HF_TOKEN")  # secret names we accept, first match wins
+
+
 def hf_token() -> str | None:
-    if os.environ.get("HF_TOKEN"):
-        return os.environ["HF_TOKEN"]
+    """Find the HF token in env vars, then Kaggle Secrets, then Colab Secrets. Never printed."""
+    for name in TOKEN_NAMES:
+        if os.environ.get(name):
+            return os.environ[name]
     try:
         from kaggle_secrets import UserSecretsClient  # type: ignore[import-not-found]
 
-        return UserSecretsClient().get_secret("HF_TOKEN")
-    except Exception as e:  # not on Kaggle, or the secret is not attached
-        log(f"no Kaggle secret ({type(e).__name__})")
+        client = UserSecretsClient()
+        for name in TOKEN_NAMES:
+            try:
+                return client.get_secret(name)
+            except Exception as e:  # secret missing or not attached to this notebook
+                log(f"no Kaggle secret {name} ({type(e).__name__})")
+    except ImportError:
+        pass  # not on Kaggle
     try:
         from google.colab import userdata  # type: ignore[import-not-found]
 
-        return userdata.get("HF_TOKEN")
-    except Exception as e:  # not on Colab, or notebook access to the secret not granted
-        log(f"no Colab secret ({type(e).__name__})")
-        return None
+        for name in TOKEN_NAMES:
+            try:
+                return userdata.get(name)
+            except Exception as e:  # secret missing or notebook access not granted
+                log(f"no Colab secret {name} ({type(e).__name__})")
+    except ImportError:
+        pass  # not on Colab
+    return None
 
 
 PLATFORM = detect_platform()

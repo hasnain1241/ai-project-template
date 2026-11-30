@@ -35,8 +35,8 @@ Run a GPU job:
 
 ```bash
 # Colab (Colab CLI, T4)
-colab run --gpu T4 --timeout 0 --env HF_TOKEN="$HF_TOKEN" notebooks/smoke_gpu/smoke_gpu.py
-# Kaggle (first time: add an HF_TOKEN secret in the notebook's Add-ons → Secrets)
+colab run --gpu T4 --timeout 0 --env my_hf_token="$my_hf_token" notebooks/smoke_gpu/smoke_gpu.py
+# Kaggle (first time: attach the my_hf_token secret in the notebook's Add-ons → Secrets)
 kaggle kernels push -p notebooks/smoke_gpu
 kaggle kernels status muhammadhasnain334/ai-template-smoke-gpu
 kaggle kernels output muhammadhasnain334/ai-template-smoke-gpu -p results/
