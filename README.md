@@ -61,6 +61,15 @@ After editing a job's `.py`, regenerate its notebook: `uv run python scripts/py_
 - **Worst case:** what is the worst thing a prompt injection could make it do?
 - **Mitigations:** what stops that (least-privilege tools, sandbox, approval gates)? Which test proves it?
 
+## Platform notes
+Findings from smoke runs (each links to its results file):
+
+| Date | Platform | GPU | GPU stage | transformers + Qwen3.5-0.8B | vLLM 0.34 + Qwen3.5-0.8B | Results |
+|---|---|---|---|---|---|---|
+| 2026-11-30 | Kaggle | 2× Tesla T4 (cc 7.5), torch 2.11 / CUDA 13.0, Python 3.13 | ok, 24.1 fp16 TFLOPS (one GPU) | ok, transformers 5.20.2 | **fails**: FlashInfer JIT build of its `norm` op fails on cc 7.5 (attention itself picks Triton; FA2 needs cc ≥ 8.0) | [json](results/smoke_gpu-kaggle-20261130T051520Z.json) |
+
+Open: vLLM with Qwen3.5 on a T4 is not working yet. Next to try is an L4 (cc 8.9) on Colab.
+
 ## Results policy
 No number appears in this README, a PR or a post unless it comes from a run file in `results/` (or the linked Hugging Face Hub dataset) produced by `save_results` or a notebook job.
 

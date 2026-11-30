@@ -1,0 +1,42 @@
+{
+  "config": {
+    "model": "Qwen/Qwen3.5-0.8B",
+    "stages": [
+      "gpu",
+      "transformers",
+      "vllm",
+      "hub"
+    ]
+  },
+  "created_utc": "2026-11-30T05:05:24+00:00",
+  "gpu": "Tesla T4",
+  "name": "smoke_gpu",
+  "platform": "kaggle",
+  "project": "ai-project-template",
+  "python": "3.13.16",
+  "stages": {
+    "gpu": {
+      "compute_capability": "7.5",
+      "cuda": "13.0",
+      "fp16_matmul_tflops": 24.1,
+      "gpu": "Tesla T4",
+      "gpu_count": 2,
+      "seconds": 7.0,
+      "status": "ok",
+      "torch": "2.11.0+cu130",
+      "vram_gb": 15.6
+    },
+    "transformers": {
+      "gen_seconds": 4.59,
+      "reply": "smoke ok\n",
+      "seconds": 42.7,
+      "status": "ok",
+      "transformers": "5.20.2"
+    },
+    "vllm": {
+      "error": "RuntimeError: vllm exited with 1; see vllm_server.log",
+      "seconds": 546.7,
+      "status": "error"
+    }
+  }
+}
