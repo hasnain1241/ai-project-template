@@ -6,7 +6,8 @@
 # 1. **gpu**: which GPU we got, and fp16 matmul throughput
 # 2. **transformers**: `Qwen/Qwen3.5-0.8B` generates text
 # 3. **vllm**: vLLM serves the same model behind the OpenAI-compatible API and returns a **tool call**
-# 4. **hub**: the results JSON is uploaded to the Hugging Face Hub
+# 4. **tserve**: the same tool-call request against `transformers serve` (the fallback when vLLM can't run)
+# 5. **hub**: the results JSON is uploaded to the Hugging Face Hub
 #
 # Every stage records `ok` / `error` + timing instead of crashing, so one run tells us what works.
 #
@@ -31,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 MODEL = os.environ.get("SMOKE_MODEL", "Qwen/Qwen3.5-0.8B")
-STAGES = os.environ.get("SMOKE_STAGES", "gpu,transformers,vllm,hub").split(",")
+STAGES = os.environ.get("SMOKE_STAGES", "gpu,transformers,vllm,tserve,hub").split(",")
 HUB_REPO = os.environ.get("SMOKE_HUB_REPO", "Hasnain1241/ai-runs")  # HF dataset for run results
 PROJECT = "ai-project-template"
 
@@ -174,67 +175,78 @@ def transformers_stage():
 run_stage("transformers", transformers_stage)
 
 
+# %% [markdown]
+# ## Serving stages
+#
+# Both stages start an OpenAI-compatible server for the same model and send the same request with
+# one tool (`get_weather`), so their results compare directly:
+#
+# - **vllm**: `vllm serve` (fast, but its Qwen3.5 path needs a FlashInfer kernel that fails to build on T4)
+# - **tserve**: `transformers serve` (slower, but plain PyTorch, so it should run on T4)
+
 # %%
-def vllm_stage():
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Get the current weather for a city.",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    },
+}]  # fmt: skip
+
+
+def pip_install(*pkgs: str) -> None:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", *pkgs], check=True)
+
+
+def version_of(module: str) -> str:
+    code = f"import {module}; print({module}.__version__)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+def serve_and_call_tool(name: str, cmd: list[str], port: int, ready_path: str) -> dict:
+    """Start a server, wait until `ready_path` answers, send one tool-call request, always stop it."""
+    import urllib.error
     import urllib.request
 
-    log("installing vllm (a few minutes)...")
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "vllm", "openai"], check=True)
-    version = subprocess.run(
-        [sys.executable, "-c", "import vllm; print(vllm.__version__)"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    log(f"vllm {version}; starting server")
-    server_log = open(OUT_DIR / "vllm_server.log", "w")  # noqa: SIM115 (kept open for the server's lifetime)
-    cmd = [
-        "vllm", "serve", MODEL, "--port", "8000", "--dtype", "half", "--max-model-len", "4096",
-        "--gpu-memory-utilization", "0.8", "--language-model-only",
-        "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
-    ]  # fmt: skip
+    log_path = OUT_DIR / f"{name}_server.log"
+    server_log = open(log_path, "w")  # noqa: SIM115 (kept open for the server's lifetime)
     server = subprocess.Popen(cmd, stdout=server_log, stderr=subprocess.STDOUT)
     try:
         t0 = time.time()
         while True:
             if server.poll() is not None:
-                raise RuntimeError(f"vllm exited with {server.returncode}; see vllm_server.log")
+                raise RuntimeError(f"{name} exited with {server.returncode}; see {log_path.name}")
             try:
-                urllib.request.urlopen("http://localhost:8000/health", timeout=2)
+                urllib.request.urlopen(f"http://localhost:{port}{ready_path}", timeout=2)
                 break
+            except urllib.error.HTTPError:
+                break  # the server answered, so it is up (even if the route is a 404)
             except OSError:
                 if time.time() - t0 > 900:
-                    raise TimeoutError("vllm not healthy after 15 min") from None
-                log(f"waiting for vllm... {int(time.time() - t0)}s")
+                    raise TimeoutError(f"{name} not ready after 15 min") from None
+                log(f"waiting for {name}... {int(time.time() - t0)}s")
                 time.sleep(15)
         startup = round(time.time() - t0, 1)
         from openai import OpenAI
 
-        client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
-        tools = [{
-            "type": "function",
-            "function": {
-                "name": "get_weather",
-                "description": "Get the current weather for a city.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"city": {"type": "string"}},
-                    "required": ["city"],
-                },
-            },
-        }]  # fmt: skip
+        client = OpenAI(base_url=f"http://localhost:{port}/v1", api_key="unused")
         t1 = time.time()
         resp = client.chat.completions.create(
             model=MODEL,
             messages=[{"role": "user", "content": "What is the weather in Lahore right now?"}],
-            tools=tools,
+            tools=TOOLS,
             max_tokens=256,
         )
         calls = resp.choices[0].message.tool_calls or []
         call = calls[0].function if calls else None
-        log(f"tool call: {call.name if call else None} {call.arguments if call else ''}")
+        log(f"{name} tool call: {call.name if call else None} {call.arguments if call else ''}")
         return {
-            "vllm": version,
             "startup_seconds": startup,
             "request_seconds": round(time.time() - t1, 2),
             "tool_called": bool(calls),
@@ -248,7 +260,35 @@ def vllm_stage():
         server_log.close()
 
 
+# %%
+def vllm_stage():
+    log("installing vllm (a few minutes)...")
+    pip_install("vllm", "openai")
+    version = version_of("vllm")
+    log(f"vllm {version}; starting server")
+    cmd = [
+        "vllm", "serve", MODEL, "--port", "8000", "--dtype", "half", "--max-model-len", "4096",
+        "--gpu-memory-utilization", "0.8", "--language-model-only",
+        "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
+    ]  # fmt: skip
+    return {"vllm": version, **serve_and_call_tool("vllm", cmd, 8000, "/health")}
+
+
 run_stage("vllm", vllm_stage)
+
+
+# %%
+def tserve_stage():
+    log("installing transformers[serving]...")
+    pip_install("transformers[serving]", "openai")
+    version = version_of("transformers")
+    log(f"transformers {version}; starting server")
+    # Passing the model preloads it; transformers serve has no /health route, so wait on /v1/models.
+    cmd = ["transformers", "serve", MODEL, "--port", "8001", "--dtype", "float16", "--device", "cuda"]
+    return {"transformers": version, **serve_and_call_tool("tserve", cmd, 8001, "/v1/models")}
+
+
+run_stage("tserve", tserve_stage)
 
 # %%
 out_path = OUT_DIR / f"smoke_gpu-{PLATFORM}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"

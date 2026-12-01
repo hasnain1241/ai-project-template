@@ -1,0 +1,60 @@
+{
+  "config": {
+    "model": "Qwen/Qwen3.5-0.8B",
+    "stages": [
+      "gpu",
+      "transformers",
+      "vllm",
+      "tserve",
+      "hub"
+    ]
+  },
+  "created_utc": "2026-12-01T09:41:05+00:00",
+  "gpu": "Tesla T4",
+  "name": "smoke_gpu",
+  "platform": "kaggle",
+  "project": "ai-project-template",
+  "python": "3.13.16",
+  "stages": {
+    "gpu": {
+      "compute_capability": "7.5",
+      "cuda": "13.0",
+      "fp16_matmul_tflops": 22.6,
+      "gpu": "Tesla T4",
+      "gpu_count": 2,
+      "seconds": 6.1,
+      "status": "ok",
+      "torch": "2.11.0+cu130",
+      "vram_gb": 15.6
+    },
+    "transformers": {
+      "gen_seconds": 4.39,
+      "reply": "smoke ok\n",
+      "seconds": 39.8,
+      "status": "ok",
+      "transformers": "5.20.2"
+    },
+    "tserve": {
+      "request_seconds": 2.86,
+      "seconds": 33.8,
+      "startup_seconds": 15.1,
+      "status": "ok",
+      "tool_arguments": "{\"city\": \"Lahore\"}",
+      "tool_called": true,
+      "tool_name": "get_weather",
+      "transformers": "5.24.1",
+      "usage": {
+        "completion_tokens": 30,
+        "completion_tokens_details": null,
+        "prompt_tokens": 280,
+        "prompt_tokens_details": null,
+        "total_tokens": 310
+      }
+    },
+    "vllm": {
+      "error": "RuntimeError: vllm exited with 1; see vllm_server.log",
+      "seconds": 364.4,
+      "status": "error"
+    }
+  }
+}
